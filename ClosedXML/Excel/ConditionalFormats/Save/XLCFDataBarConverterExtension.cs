@@ -2,7 +2,6 @@ using ClosedXML.Extensions;
 using DocumentFormat.OpenXml.Office.Excel;
 using DocumentFormat.OpenXml.Office2010.Excel;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace ClosedXML.Excel
 {
@@ -39,20 +38,18 @@ namespace ClosedXML.Excel
                 ? GetCFType(contentType1.ToOpenXml())
                 : ConditionalFormattingValueObjectTypeValues.AutoMin;
             var cfMin = new ConditionalFormattingValueObject { Type = cfMinType };
-            if (cf.Values.Any() && cf.Values[1]?.Value != null)
+            if (CanHaveFormula(cfMinType) && cf.Values.TryGetValue(1, out var minValue) && minValue?.Value != null)
             {
-                cfMin.Type = ConditionalFormattingValueObjectTypeValues.Numeric;
-                cfMin.Append(new Formula() { Text = cf.Values[1].Value });
+                cfMin.Append(new Formula() { Text = minValue.Value });
             }
 
             var cfMaxType = cf.ContentTypes.TryGetValue(2, out var contentType2)
                 ? GetCFType(contentType2.ToOpenXml())
                 : ConditionalFormattingValueObjectTypeValues.AutoMax;
             var cfMax = new ConditionalFormattingValueObject { Type = cfMaxType };
-            if (cf.Values.Count >= 2 && cf.Values[2]?.Value != null)
+            if (CanHaveFormula(cfMaxType) && cf.Values.TryGetValue(2, out var maxValue) && maxValue?.Value != null)
             {
-                cfMax.Type = ConditionalFormattingValueObjectTypeValues.Numeric;
-                cfMax.Append(new Formula() { Text = cf.Values[2].Value });
+                cfMax.Append(new Formula() { Text = maxValue.Value });
             }
 
             var barAxisColor = new BarAxisColor { Rgb = XLColor.Black.Color.ToHex() };
@@ -77,6 +74,12 @@ namespace ClosedXML.Excel
         private static ConditionalFormattingValueObjectTypeValues GetCFType(DocumentFormat.OpenXml.Spreadsheet.ConditionalFormatValueObjectValues value)
         {
             return CFValueToTypeMap[value];
+        }
+
+        private static bool CanHaveFormula(ConditionalFormattingValueObjectTypeValues value)
+        {
+            return value != ConditionalFormattingValueObjectTypeValues.AutoMin &&
+                   value != ConditionalFormattingValueObjectTypeValues.AutoMax;
         }
     }
 }

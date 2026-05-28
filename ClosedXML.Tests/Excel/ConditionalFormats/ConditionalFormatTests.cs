@@ -1,9 +1,12 @@
 ﻿using ClosedXML.Excel;
+using DocumentFormat.OpenXml.Packaging;
 using NUnit.Framework;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using X14 = DocumentFormat.OpenXml.Office2010.Excel;
+using Xm = DocumentFormat.OpenXml.Office.Excel;
 
 namespace ClosedXML.Tests.Excel.ConditionalFormats
 {
@@ -72,6 +75,76 @@ namespace ClosedXML.Tests.Excel.ConditionalFormats
                 wb.SaveAs(ms, options);
                 var wb_saved = new XLWorkbook(ms);
                 Assert.AreEqual(expectedCount, wb_saved.Worksheet("Sheet").DataValidations.Count());
+            }
+        }
+
+        [Test]
+        public void DataBarLowestHighestValueSerializesX14AutoBounds()
+        {
+            using (var ms = new MemoryStream())
+            {
+                SaveDataBarWithAutoBounds(ms);
+
+                var cfvos = GetX14DataBarValueObjects(ms);
+
+                Assert.AreEqual(2, cfvos.Length);
+                Assert.AreEqual(X14.ConditionalFormattingValueObjectTypeValues.AutoMin, cfvos[0].Type.Value);
+                Assert.AreEqual(X14.ConditionalFormattingValueObjectTypeValues.AutoMax, cfvos[1].Type.Value);
+                Assert.IsFalse(cfvos[0].Elements<Xm.Formula>().Any());
+                Assert.IsFalse(cfvos[1].Elements<Xm.Formula>().Any());
+            }
+        }
+
+        [Test]
+        public void DataBarNumericBoundsSerializesX14NumberFormulas()
+        {
+            using (var ms = new MemoryStream())
+            {
+                using (var wb = new XLWorkbook())
+                {
+                    var ws = wb.AddWorksheet("Sheet");
+                    ws.Cell("A1").Value = 1;
+                    ws.Cell("A2").Value = 10;
+                    ws.Range("A1:A2")
+                        .AddConditionalFormat()
+                        .DataBar(XLColor.Red)
+                        .Minimum(XLCFContentType.Number, "2")
+                        .Maximum(XLCFContentType.Number, "8");
+
+                    wb.SaveAs(ms);
+                }
+
+                var cfvos = GetX14DataBarValueObjects(ms);
+
+                Assert.AreEqual(2, cfvos.Length);
+                Assert.AreEqual(X14.ConditionalFormattingValueObjectTypeValues.Numeric, cfvos[0].Type.Value);
+                Assert.AreEqual(X14.ConditionalFormattingValueObjectTypeValues.Numeric, cfvos[1].Type.Value);
+                Assert.AreEqual("2", cfvos[0].Elements<Xm.Formula>().Single().Text);
+                Assert.AreEqual("8", cfvos[1].Elements<Xm.Formula>().Single().Text);
+            }
+        }
+
+        [Test]
+        public void DataBarAutoBoundsRemainX14AutoBoundsAfterRoundTrip()
+        {
+            using (var original = new MemoryStream())
+            using (var roundTrip = new MemoryStream())
+            {
+                SaveDataBarWithAutoBounds(original);
+                original.Position = 0;
+
+                using (var wb = new XLWorkbook(original))
+                {
+                    wb.SaveAs(roundTrip);
+                }
+
+                var cfvos = GetX14DataBarValueObjects(roundTrip);
+
+                Assert.AreEqual(2, cfvos.Length);
+                Assert.AreEqual(X14.ConditionalFormattingValueObjectTypeValues.AutoMin, cfvos[0].Type.Value);
+                Assert.AreEqual(X14.ConditionalFormattingValueObjectTypeValues.AutoMax, cfvos[1].Type.Value);
+                Assert.IsFalse(cfvos[0].Elements<Xm.Formula>().Any());
+                Assert.IsFalse(cfvos[1].Elements<Xm.Formula>().Any());
             }
         }
 
@@ -157,6 +230,34 @@ namespace ClosedXML.Tests.Excel.ConditionalFormats
                 var cf = ws.ConditionalFormats.Single(cf => cf.ConditionalFormatType == XLConditionalFormatType.Expression && cf.Range.RangeAddress.ToString() == range);
                 Assert.AreEqual(1, cf.Values.Count);
                 CollectionAssert.AreEqual(expectedFormula, cf.Values[1].Value);
+            }
+        }
+
+        private static void SaveDataBarWithAutoBounds(Stream stream)
+        {
+            using (var wb = new XLWorkbook())
+            {
+                var ws = wb.AddWorksheet("Sheet");
+                ws.Cell("A1").Value = 1;
+                ws.Cell("A2").Value = 10;
+                ws.Range("A1:A2").AddConditionalFormat().DataBar(XLColor.Red).LowestValue().HighestValue();
+
+                wb.SaveAs(stream);
+            }
+        }
+
+        private static X14.ConditionalFormattingValueObject[] GetX14DataBarValueObjects(Stream stream)
+        {
+            stream.Position = 0;
+
+            using (var document = SpreadsheetDocument.Open(stream, false))
+            {
+                var worksheetPart = document.WorkbookPart.WorksheetParts.Single();
+                var dataBar = worksheetPart.Worksheet.Descendants<X14.DataBar>().Single();
+
+                return dataBar.Elements<X14.ConditionalFormattingValueObject>()
+                    .Select(cfvo => (X14.ConditionalFormattingValueObject)cfvo.CloneNode(true))
+                    .ToArray();
             }
         }
     }
